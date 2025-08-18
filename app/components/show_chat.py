@@ -6,38 +6,19 @@ from langchain_ollama.llms import OllamaLLM
 manager = solara.reactive([])
 
 
-@solara.component
-def get_ai_chat(chain: OllamaLLM, current_mes: str):
-    print(f"Current message: {current_mes}")
-    if current_mes == "":
-        manager.set(
-            manager.get() + [{"user": current_mes, "ai": "Please enter a message."}]
-        )
-        return lab.ChatMessage(
-            children=[solara.Markdown(md_text="Please enter a message.")], user=False
-        )
-    ai_mess = chain.invoke(current_mes)
-    manager.set(manager.get() + [{"user": current_mes, "ai": ai_mess}])
-    return lab.ChatMessage(children=[solara.Markdown(md_text=ai_mess)], user=False)
-
-
 def get_old_mess():
     old_mess = []
     for mess in manager.get():
         user_chat = lab.ChatMessage(
-            children=[
-                solara.Markdown(md_text=mess["user"]),
-            ],
+            children=[solara.Markdown(md_text=mess["user"])],
             user=True,
         )
         ai_chat = (
             lab.ChatMessage(
-                children=[
-                    solara.Markdown(md_text=mess["ai"]),
-                ],
+                children=[solara.Markdown(md_text=mess["ai"])],
                 user=False,
             )
-            if mess["ai"] != ""
+            if mess["ai"]
             else solara.Div()
         )
         old_mess.extend([user_chat, ai_chat])
@@ -48,37 +29,37 @@ def get_old_mess():
 def ShowChat(
     message_reactive: solara.Reactive,
     config_model: dict,
-    list_messages_user_reactive: solara.Reactive = None,
-    list_messages_chatbox_reactive: solara.Reactive = None,
 ):
     chain = config_model["prompt"] | config_model["model"]
-    get_ai_chat_response: Task = use_task(
-        lambda: get_ai_chat(chain=chain, current_mes=message_reactive.value),
-        dependencies=[message_reactive.value],
-    )
+
+    # gọi model AI
+    def run_ai():
+        if message_reactive.value.strip() == "":
+            return "Please enter a message."
+        return chain.invoke(message_reactive.value)
+
+    get_ai_chat_response: Task = use_task(run_ai, dependencies=[message_reactive.value])
+
+    old_mess = get_old_mess()
+
     if get_ai_chat_response.finished:
-        print("Finisheddd")
+        ai_text = ""
+        if get_ai_chat_response.result is not None:
+            ai_text = str(get_ai_chat_response.result.value)
+
+        # chỉ update state 1 lần duy nhất khi có message mới
+        if message_reactive.value and (
+            not manager.get() or manager.get()[-1]["user"] != message_reactive.value
+        ):
+            manager.set(manager.get() + [{"user": message_reactive.value, "ai": ai_text}])
+
+        return lab.ChatBox(children=old_mess)
+
     else:
-        print("Pending...")
-    # if get_ai_chat_response.finished:
-    #     print("Finisheddd")
-    #     with lab.ChatBox() as chat_box:
-    #         for mess in manager.get():
-    #             lab.ChatMessage(
-    #                 children=[solara.Markdown(md_text=mess["user"])], user=True
-    #             )
-    #             lab.ChatMessage(
-    #                 children=[solara.Markdown(md_text=mess["ai"])], user=False
-    #             )
-    #     return chat_box
-    # if get_ai_chat_response.pending:
-        with lab.ChatBox() as chat_box:
-            for mess in manager.get():
-                lab.ChatMessage(
-                    children=[solara.Markdown(md_text=mess["user"])], user=True
-                )
-                lab.ChatMessage(
-                    children=[solara.Markdown(md_text=mess["ai"])], user=False
-                )
-        chat_box.add_children([lab.ChatMessage(children=[message_reactive.value], user=True)])
-        return chat_box
+        return lab.ChatBox(
+            children=[
+                *old_mess,
+                lab.ChatMessage(children=[message_reactive.value], user=True),
+                solara.ProgressLinear(value=get_ai_chat_response.progress),
+            ]
+        )

@@ -10,7 +10,7 @@ Answer: Let's think step by step."""
 
 prompt = ChatPromptTemplate.from_template(template)
 
-model = OllamaLLM(model="llama3")
+model = OllamaLLM(model="llama3.1:8b")
 
 message = solara.reactive("")
 list_messages_user = solara.reactive([])
